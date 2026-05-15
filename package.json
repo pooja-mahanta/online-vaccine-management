@@ -1,12 +1,16 @@
 {
   "name": "vax-ointment-system",
   "private": true,
+  "homepage": "https://pooja-mahanta.github.io/online-vaccine-management",
   "scripts": {
     "frontend": "cd frontend && npm run dev -- --port 3000",
     "backend": "cd backend && PORT=8000 npm run dev",
-    "dev": "concurrently \"npm run backend\" \"npm run frontend\""
+    "dev": "concurrently \"npm run backend\" \"npm run frontend\"",
+    "predeploy": "cd frontend && npm run build",
+    "deploy": "gh-pages -d frontend/dist"
   },
   "devDependencies": {
-    "concurrently": "^8.2.0"
+    "concurrently": "^8.2.0",
+    "gh-pages": "^6.3.0"
   }
 }

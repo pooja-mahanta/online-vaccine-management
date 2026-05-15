@@ -17,22 +17,22 @@ export default function AnimatedPage({ children, title }) {
       bg-gradient-to-br from-[#020617] via-blue-900 to-purple-900">
 
       {/* GRADIENT ORBS */}
-      <div className="absolute w-[700px] h-[700px] -top-64 -left-64 bg-blue-500/20 rounded-full blur-3xl"></div>
-      <div className="absolute w-[600px] h-[600px] -bottom-64 -right-64 bg-purple-500/20 rounded-full blur-3xl"></div>
+      <div className="absolute w-[700px] h-[700px] -top-64 -left-64 bg-blue-500/20 rounded-full blur-3xl" />
+      <div className="absolute w-[600px] h-[600px] -bottom-64 -right-64 bg-purple-500/20 rounded-full blur-3xl" />
 
       {/* FLOATING PARTICLES */}
       <div className="absolute inset-0 pointer-events-none">
-        {particles.map(p => (
+        {particles.map((p) => (
           <div
             key={p.id}
             className="absolute rounded-full animate-float"
             style={{
               left: `${p.x}%`,
               top: `${p.y}%`,
-              width: p.size,
-              height: p.size,
-              background: p.color,
-              animationDelay: `${p.delay}s`
+              width: `${p.size}px`,
+              height: `${p.size}px`,
+              backgroundColor: p.color,
+              "--delay": `${p.delay}s`
             }}
           />
         ))}

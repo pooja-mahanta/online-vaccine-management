@@ -5,44 +5,43 @@ const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");
 
-// ✅ ROUTES
+// ROUTES
 const authRoutes = require("./routes/auth");
 const vaccineRoutes = require("./routes/vaccines");
 const ointmentRoutes = require("./routes/ointments");
 const appointmentRoutes = require("./routes/appointmentRoutes");
+const reminderRoutes = require("./routes/adminAppointments"); 
 const dashboardRoutes = require("./routes/dashboard");
 const adminStock = require("./routes/adminStock");
-const reminderRoutes = require("./routes/reminders"); // ✅ REQUIRED
+const ointmentRequestRoutes = require("./routes/ointmentRequests"); 
 
-// ✅ MODELS
+//MODELS
 const Appointment = require("./models/Appointment");
 const Vaccine = require("./models/Vaccine");
-const Ointment = require("./models/Ointment"); // ✅ FIXED DUPLICATE
+const Ointment = require("./models/Ointment");
+const OintmentRequest = require("./models/OintmentRequest"); 
 
 const { sendMail } = require("./utils/mailer");
 const nodeCron = require("node-cron");
 
 const app = express();
 
-// ✅ Middleware
+//Middleware
 app.use(cors());
 app.use(express.json());
 
-// ✅ Database
 connectDB();
 
-// ✅ ROUTES MAPPING (THIS MUST MATCH FRONTEND EXACTLY)
+//ROUTES MAPPING
 app.use("/api/auth", authRoutes);
 app.use("/api/vaccines", vaccineRoutes);
 app.use("/api/ointments", ointmentRoutes);
-app.use("/api/appointments", appointmentRoutes);     // ✅ user booking routes
-app.use("/api/admin/stock", adminStock);              // ✅ stock
-app.use("/api/appointments/reminders", reminderRoutes); // ✅ FIX FOR EMAIL REMINDERS
-app.use("/api/dashboard", dashboardRoutes);           // ✅ dashboard stats
+app.use("/api/appointments/reminders", reminderRoutes);
+app.use("/api/appointments", appointmentRoutes);
+app.use("/api/admin/stock", adminStock);
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/ointment-requests", ointmentRequestRoutes);
 
-// ------------------------------------------------
-// ✅ DAILY APPOINTMENT REMINDER (8 AM)
-// ------------------------------------------------
 nodeCron.schedule("0 8 * * *", async () => {
   try {
     const tomorrow = new Date();
@@ -52,40 +51,48 @@ nodeCron.schedule("0 8 * * *", async () => {
     const end = new Date(tomorrow.setHours(23, 59, 59, 999));
 
     const appointments = await Appointment.find({
-      date: { $gte: start, $lte: end }
-    }).populate("user vaccine");
+      date: { $gte: start, $lte: end },
+      status: { $in: ["scheduled", "confirmed"] } 
+    }).populate("user vaccine").lean();
 
-    for (const a of appointments) {
-      if (!a.user?.email) continue;
-
-      const html = `
-        <p>Hello ${a.user.name},</p>
-        <p>Reminder for your appointment:</p>
-        <p><b>${a.vaccine?.name}</b> on 
-        <b>${new Date(a.date).toLocaleDateString()}</b>
-        at <b>${a.time}</b></p>
-      `;
-
-      await sendMail({
-        to: a.user.email,
-        subject: "Appointment Reminder",
-        html
-      });
+    if (appointments.length === 0) {
+      console.log("ℹ️ No appointments scheduled for tomorrow.");
+      return;
     }
 
-    console.log("✅ Appointment reminders sent");
+    await Promise.all(appointments.map(async (a) => {
+      if (!a.user?.email) return;
+
+      const html = `
+        <div style="font-family: sans-serif; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
+          <h2 style="color: #2563eb;">Appointment Reminder</h2>
+          <p>Hello <b>${a.user.name}</b>,</p>
+          <p>This is a friendly reminder for your upcoming vaccination:</p>
+          <hr style="border: none; border-top: 1px solid #eee;" />
+          <p><b>Vaccine:</b> ${a.vaccine?.name || "Vaccination"}</p>
+          <p><b>Date:</b> ${new Date(a.date).toLocaleDateString()}</p>
+          <p><b>Time:</b> ${a.time}</p>
+          <br/>
+          <p style="font-size: 0.9em; color: #666;">Please arrive 15 minutes early.</p>
+        </div>
+      `;
+
+      return sendMail({
+        to: a.user.email,
+        subject: `Reminder: Vaccination Appointment for ${new Date(a.date).toLocaleDateString()}`,
+        html
+      });
+    }));
+
+    console.log(`✅ ${appointments.length} Appointment reminders processed`);
   } catch (err) {
     console.error("❌ Reminder Cron Error:", err);
   }
 });
 
-// ------------------------------------------------
-// ✅ DAILY LOW STOCK EMAIL (7 AM)
-// ------------------------------------------------
 nodeCron.schedule("0 7 * * *", async () => {
   try {
     const threshold = 10;
-
     const lowVaccines = await Vaccine.find({ quantity: { $lte: threshold } });
     const lowOintments = await Ointment.find({ stock: { $lte: threshold } });
 
@@ -111,6 +118,5 @@ nodeCron.schedule("0 7 * * *", async () => {
   }
 });
 
-// ✅ SERVER START
 const PORT = process.env.PORT || 8000;
 app.listen(PORT, () => console.log(`✅ Server started on ${PORT}`));

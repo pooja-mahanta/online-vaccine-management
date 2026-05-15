@@ -6,12 +6,6 @@ const Vaccine = require("../models/Vaccine");
 const Ointment = require("../models/Ointment");
 const Appointment = require("../models/Appointment");
 
-/**
- * GET /api/dashboard/stats
- * Query params (optional):
- *  - lowStockThreshold (number) default 10
- *  - expiringInDays (number) default 30
- */
 router.get("/stats", auth, async (req, res) => {
   try {
     const lowStockThreshold = Number(req.query.lowStockThreshold) || 10;
@@ -62,7 +56,6 @@ router.get("/stats", auth, async (req, res) => {
   }
 });
 
-// PATCH /api/dashboard/mark-ordered/:type/:id
 router.patch("/mark-ordered/:type/:id", auth, async (req, res) => {
   try {
     const { type, id } = req.params;
@@ -81,7 +74,6 @@ router.patch("/mark-ordered/:type/:id", auth, async (req, res) => {
   }
 });
 
-// 📌 PATCH /api/dashboard/mark-ordered/:type/:id
 router.patch("/mark-ordered/:type/:id", auth, async (req, res) => {
   try {
     const { type, id } = req.params;
@@ -89,7 +81,7 @@ router.patch("/mark-ordered/:type/:id", auth, async (req, res) => {
     if (type === "vaccine") {
       const updated = await Vaccine.findByIdAndUpdate(
         id,
-        { quantity: 999 }, // assumed restocked
+        { quantity: 999 },
         { new: true }
       );
       return res.json(updated);
@@ -111,7 +103,6 @@ router.patch("/mark-ordered/:type/:id", auth, async (req, res) => {
   }
 });
 
-// 📌 GET last 7 days appointment counts
 router.get("/chart/appointments", auth, async (req, res) => {
   try {
     const result = [];

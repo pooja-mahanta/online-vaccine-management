@@ -1,195 +1,163 @@
 const express = require("express");
 const router = express.Router();
+const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { v4: uuidv4 } = require("uuid");
-
-const User = require("../models/User");
-const ResetToken = require("../models/ResetToken");
 const { sendMail } = require("../utils/mailer");
 
+// Helper to generate 6-digit OTP
+const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
 
-// ===============================
-// ✅ REGISTER USER
-// ===============================
-// -----------------------------------
-// REGISTER USER / ADMIN
-// -----------------------------------
 router.post("/register", async (req, res) => {
-  const { name, email, password, phone, role } = req.body; // ✅ accept role
-
+  const { name, email, password, role, phone } = req.body;
   try {
-    const existing = await User.findOne({ email });
-    if (existing)
-      return res.status(400).json({ message: "User already exists" });
+    let user = await User.findOne({ email });
 
-    const salt = await bcrypt.genSalt(10);
-    const hashed = await bcrypt.hash(password, salt);
+    const otp = generateOTP();
+    const otpExpires = Date.now() + 600000; // 10 minutes
 
-    const user = await User.create({
-      name,
-      email,
-      phone,
-      password: hashed,
-      role: role === "admin" ? "admin" : "user", // ✅ SAFE ROLE ASSIGN
-    });
-
-    const token = jwt.sign(
-      { id: user._id },
-      process.env.JWT_SECRET,
-      { expiresIn: "7d" }
-    );
-
-    return res.json({
-      token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        role: user.role, // ✅ IMPORTANT
+    if (user) {
+      if (user.isVerified) {
+        return res.status(409).json({ message: "Email already registered. Please login." });
       }
-    });
+     
+      user.name = name;
+      user.password = password; // Hashing handled by UserSchema.pre("save")
+      user.role = role;
+      user.phone = phone;
+      user.otp = otp;
+      user.otpExpires = otpExpires;
+      await user.save();
+    } else {
+      user = new User({
+        name, email, password, role, phone,
+        otp, otpExpires, isVerified: false
+      });
+      await user.save();
+    }
 
-  } catch (err) {
-    console.error("REGISTER ERROR:", err);
-    return res.status(500).json({ message: "Server error" });
-  }
-});
-
-
-// ===============================
-// ✅ LOGIN USER
-// ===============================
-router.post("/login", async (req, res) => {
-  const { email, password } = req.body;
-
-  try {
-    if (!email || !password)
-      return res.status(400).json({ message: "Email & password required" });
-
-    const user = await User.findOne({ email });
-    if (!user)
-      return res.status(400).json({ message: "Invalid email or password" });
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch)
-      return res.status(400).json({ message: "Invalid email or password" });
-
-    const token = jwt.sign(
-      { id: user._id },
-      process.env.JWT_SECRET,
-      { expiresIn: "7d" }
-    );
-
-    return res.json({
-      token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        role: user.role
-      }
-    });
-
-  } catch (err) {
-    console.error("LOGIN ERROR:", err);
-    res.status(500).json({ message: "Server error" });
-  }
-});
-
-
-// ===============================
-// ✅ FORGOT PASSWORD
-// ===============================
-router.post("/forgot", async (req, res) => {
-  const { email } = req.body;
-
-  try {
-    const user = await User.findOne({ email });
-
-    // ✅ SECURITY: Do not reveal user existence
-    if (!user)
-      return res.json({ message: "Reset link sent if email exists" });
-
-    const token = uuidv4();
-
-    await ResetToken.create({
-      userId: user._id,
-      token,
-      expiresAt: Date.now() + 60 * 60 * 1000 // 1 hour
-    });
-
-    const resetLink = `${process.env.FRONTEND_URL}/reset-password/${token}`;
-
+    // Send Mail
     await sendMail({
-      to: user.email,
-      subject: "Password Reset",
-      html: `
-        <p>Hello ${user.name || user.email},</p>
-        <p>Click below to reset your password:</p>
-        <a href="${resetLink}" target="_blank">${resetLink}</a>
-        <p>This link expires in 1 hour.</p>
-      `
+      to: email,
+      subject: "Verification Code - VaxOintment",
+      html: `<h3>Welcome ${name}</h3><p>Your verification code is: <b>${otp}</b></p>`
     });
 
-    return res.json({ message: "Reset link sent to your email" });
-
+    res.status(200).json({ message: "OTP sent to your email" });
   } catch (err) {
-    console.error("FORGOT ERROR:", err);
-    res.status(500).json({ message: "Server error" });
+    console.error("Registration Error:", err);
+    res.status(500).json({ message: "Registration failed. " + err.message });
   }
 });
 
-
-// ===============================
-// ✅ RESET PASSWORD
-// ===============================
-router.post("/reset/:token", async (req, res) => {
-  const { token } = req.params;
-  const { password } = req.body;
-
+// 2. VERIFY REGISTRATION
+router.post("/verify-email", async (req, res) => {
   try {
-    const record = await ResetToken.findOne({ token });
+    const { email, otp } = req.body;
+    const user = await User.findOne({ 
+      email, 
+      otp, 
+      otpExpires: { $gt: Date.now() } 
+    });
 
-    if (!record || record.expiresAt < Date.now())
-      return res.status(400).json({ message: "Invalid or expired reset link" });
+    if (!user) return res.status(400).json({ message: "Invalid or expired OTP" });
 
-    const user = await User.findById(record.userId);
-    if (!user)
-      return res.status(400).json({ message: "User not found" });
-
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(password, salt);
+    user.isVerified = true;
+    user.otp = undefined;
+    user.otpExpires = undefined;
     await user.save();
 
-    await ResetToken.deleteOne({ token });
+    const token = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
 
-    return res.json({ message: "Password reset successful" });
+    const userResponse = { ...user._doc };
+    delete userResponse.password;
 
+    res.json({ token, user: userResponse, message: "Verified successfully!" });
   } catch (err) {
-    console.error("RESET ERROR:", err);
+    console.error("Verification Error:", err);
+    res.status(500).json({ message: "Verification failed" });
+  }
+});
+
+// 3. LOGIN (Password)
+router.post("/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await User.findOne({ email });
+
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({ message: "Invalid credentials" });
+    }
+
+    const token = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    const userResponse = { ...user._doc };
+    delete userResponse.password;
+    res.json({ message: "Login successful", token, user: userResponse });
+  } catch (error) {
     res.status(500).json({ message: "Server error" });
   }
 });
 
-// ✅ OTP LOGIN (DEMO)
+// 4. LOGIN OTP REQUEST (Matches Login.jsx: /api/auth/login-otp)
 router.post("/login-otp", async (req, res) => {
-  const { email } = req.body;
+  try {
+    const { email } = req.body;
+    const user = await User.findOne({ email });
+    if (!user) return res.status(404).json({ message: "User not found" });
 
-  const user = await User.findOne({ email });
-  if (!user) return res.status(404).json({ message: "User not found" });
+    const otp = generateOTP();
+    user.otp = otp;
+    user.otpExpires = Date.now() + 600000;
+    await user.save();
 
-  const otp = Math.floor(100000 + Math.random() * 900000);
+    await sendMail({
+      to: email,
+      subject: "Login OTP",
+      html: `<h1>Your Login OTP is: ${otp}</h1>`
+    });
 
-  // For demo → send OTP in response
-  res.json({
-    message: "OTP generated",
-    otp,
-    email
-  });
+    res.json({ message: "OTP sent successfully" });
+  } catch (error) {
+    res.status(500).json({ message: "Server error" });
+  }
 });
 
-// ✅ EXPORT
+// 5. VERIFY LOGIN OTP (Matches Login.jsx: /api/auth/verify-otp)
+router.post("/verify-otp", async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+    const user = await User.findOne({ 
+      email, otp, 
+      otpExpires: { $gt: Date.now() } 
+    });
+
+    if (!user) return res.status(400).json({ message: "Invalid or expired OTP" });
+
+    user.otp = undefined;
+    user.otpExpires = undefined;
+    await user.save();
+
+    const token = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    const userResponse = { ...user._doc };
+    delete userResponse.password;
+    res.json({ message: "Login successful", token, user: userResponse });
+  } catch (error) {
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 module.exports = router;

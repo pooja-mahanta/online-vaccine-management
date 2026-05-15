@@ -1,11 +1,11 @@
-// src/api.js
 import axios from "axios";
 
 const API = axios.create({
-  baseURL: "http://localhost:8000/api",
+  baseURL: import.meta.env.VITE_API_URL || "http://localhost:8000/api",
+  headers: { "Content-Type": "application/json" }
 });
 
-// 🔐 Attach token automatically
+// ✅ REFRESH-PROOF AUTH: Grabs the latest token for every request
 API.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) {
@@ -14,116 +14,62 @@ API.interceptors.request.use((config) => {
   return config;
 });
 
-// 🚨 Global auth error handling
+// ✅ GLOBAL ERROR HANDLING: Log errors to console for easier debugging
 API.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-      window.location.href = "/login";
+      console.warn("Unauthorized! Redirecting to login...");
+      // Optional: localStorage.clear(); window.location.href = "/login";
     }
     return Promise.reject(error);
   }
 );
 
-// ==============================
-// AUTH
-// ==============================
-export const registerUser = (payload) =>
-  API.post("/auth/register", payload).then(res => res.data);
+/** VACCINES & STOCK **/
+export const getVaccines = async () => (await API.get("/vaccines")).data;
+export const createVaccine = async (data) => (await API.post("/vaccines", data)).data;
+export const updateVaccine = async (id, data) => (await API.put(`/vaccines/${id}`, data)).data;
+export const deleteVaccine = async (id) => (await API.delete(`/vaccines/${id}`)).data;
 
-export const loginUser = (payload) =>
-  API.post("/auth/login", payload).then(res => res.data);
+// ADMIN STOCK MANAGEMENT
+export const getAdminStock = async () => (await API.get("/admin/stock")).data;
+export const updateStock = async (id, quantity) => (await API.patch(`/admin/stock/${id}`, { quantity })).data;
 
-export const getCurrentUser = () =>
-  API.get("/auth/me").then(res => res.data);
+/** OINTMENTS **/
+export const getOintments = async () => (await API.get("/ointments")).data;
+export const createOintment = async (data) => (await API.post("/ointments", data)).data;
+export const updateOintment = async (id, data) => (await API.put(`/ointments/${id}`, data)).data;
+export const deleteOintment = async (id) => (await API.delete(`/ointments/${id}`)).data;
 
-export const updateUserProfile = (payload) =>
-  API.put("/auth/profile", payload).then(res => res.data);
+/** APPOINTMENTS & BOOKING **/
+export const fetchMyAppointments = async () => (await API.get("/appointments")).data;
+// ✅ ADMIN: Get all appointments for the Admin Appointments page
+export const getAllAppointments = async () => (await API.get("/all-appointments")).data;
 
-// ==============================
-// VACCINES
-// ==============================
-export const getVaccines = () =>
-  API.get("/vaccines").then(res => res.data);
+export const createAppointment = async (data) => (await API.post("/appointments", data)).data;
+export const cancelAppointment = async (id) => (await API.put(`/appointments/cancel/${id}`)).data;
+export const getAppointmentsByDate = async (date) => (await API.get(`/appointments/by-date/${date}`)).data;
 
-export const getVaccineById = (id) =>
-  API.get(`/vaccines/${id}`).then(res => res.data);
+/** ADMIN DASHBOARD & REMINDERS **/
+// ✅ FIXED: Ensures params (like days=all) are passed correctly to your backend
+export const getUpcomingReminders = async (params) => {
+  const res = await API.get("/appointments/reminders/upcoming", { params });
+  return res.data;
+};
 
-export const createVaccine = (payload) =>
-  API.post("/vaccines", payload).then(res => res.data);
+// ✅ ADDED: Function to trigger the email reminder POST request
+export const sendEmailReminder = async (appointmentId) => {
+  const res = await API.post("/appointments/reminders/send", { appointmentId });
+  return res.data;
+};
 
-// ==============================
-// OINTMENTS
-// ==============================
-export const getOintments = () =>
-  API.get("/ointments").then(res => res.data);
+export const getDashboardStats = async () => (await API.get("/dashboard/stats")).data;
+export const getAppointmentChartData = async () => (await API.get("/dashboard/chart/appointments")).data;
 
-export const createOintment = (payload) =>
-  API.post("/ointments", payload).then(res => res.data);
-
-export const updateOintment = (id, payload) =>
-  API.put(`/ointments/${id}`, payload).then(res => res.data);
-
-export const deleteOintment = (id) =>
-  API.delete(`/ointments/${id}`).then(res => res.data);
-
-// ==============================
-// APPOINTMENTS  ✅ FIXED
-// ==============================
-export const getAppointmentsByDate = (date) =>
-  API.get(`/appointments/by-date/${date}`).then(res => res.data);
-
-export const createAppointment = (payload) =>
-  API.post("/appointments", payload).then(res => res.data);
-
-// ✅ THIS WAS THE BUG — NOW FIXED
-export const fetchMyAppointments = () =>
-  API.get("/appointments").then(res => res.data);
-
-export const getAppointmentById = (id) =>
-  API.get(`/appointments/${id}`).then(res => res.data);
-
-export const cancelAppointment = (id) =>
-  API.put(`/appointments/cancel/${id}`).then(res => res.data);
-
-export const rescheduleAppointment = (id, payload) =>
-  API.put(`/appointments/reschedule/${id}`, payload).then(res => res.data);
-
-// ==============================
-// CLINICS
-// ==============================
-export const getClinics = () =>
-  API.get("/clinics").then(res => res.data);
-
-export const getAvailableSlots = (clinicId, date) =>
-  API.get(`/clinics/${clinicId}/slots/${date}`).then(res => res.data);
-
-// ==============================
-// DASHBOARD
-// ==============================
-export const getDashboardStats = () =>
-  API.get("/dashboard/stats").then(res => res.data);
-
-// ==============================
-// REMINDERS (ADMIN)
-// ==============================
-export const getUpcomingReminders = (opts = {}) =>
-  API.get("/appointments/reminders/upcoming", { params: opts })
-    .then(res => res.data);
-
-export const sendReminderMail = (appointmentId) =>
-  API.post("/appointments/reminders/send", { appointmentId })
-    .then(res => res.data);
-
-// ==============================
-// ADMIN STOCK
-// ==============================
-export const getAdminStock = () =>
-  API.get("/admin/stock").then(res => res.data);
-
-export const updateStock = (id, payload) =>
-  API.patch(`/admin/stock/${id}`, payload).then(res => res.data);
+// frontend/src/api.js
+export const requestOintment = (ointmentId) => API.post("/ointment-requests", { ointmentId });
+export const getOintmentRequests = () => API.get("/ointment-requests");
+export const updateRequestStatus = (id, status) => API.put(`/ointment-requests/${id}`, { status });
 
 export default API;

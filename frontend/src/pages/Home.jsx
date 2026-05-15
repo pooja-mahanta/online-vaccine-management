@@ -197,21 +197,28 @@ export default function Home() {
               width: `${element.size}px`,
               height: `${element.size}px`,
               opacity: element.opacity,
-              animation: `medical-flow-${element.pathType} ${element.duration}s linear infinite ${element.delay}s`,
+              // ✅ Use separate properties to avoid the shorthand warning
+              animationName: `medical-flow-${element.pathType}`,
+              animationDuration: `${element.duration}s`,
+              animationTimingFunction: 'linear',
+              animationIterationCount: 'infinite',
+              animationDelay: `${element.delay}s`,
               fontSize: `${element.size * 0.6}px`,
               filter: `
                 drop-shadow(0 0 ${element.size * 0.1}px ${element.color})
                 drop-shadow(0 0 ${element.size * 0.2}px rgba(255, 255, 255, 0.3))
               `,
               transformOrigin: 'center',
-              animationTimingFunction: 'linear',
               zIndex: element.isComplex ? 1 : 0
             }}
           >
             <div 
               className="relative"
               style={{
-                animation: `medical-rotate ${20 + Math.random() * 20}s linear infinite`,
+                animationName: 'medical-rotate',
+                animationDuration: `${20 + Math.random() * 20}s`,
+                animationTimingFunction: 'linear',
+                animationIterationCount: 'infinite',
                 animationDelay: `${element.delay}s`
               }}
             >

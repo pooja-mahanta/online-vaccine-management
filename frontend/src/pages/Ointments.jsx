@@ -4,7 +4,8 @@ import {
   getOintments,
   createOintment,
   deleteOintment,
-  updateOintment, // ✅ make sure this exists in api.js
+  updateOintment,
+  requestOintment, // ✅ make sure this exists in api.js
 } from "../api";
 import AnimatedPage from "../components/AnimatedPage";
 
@@ -22,6 +23,17 @@ export default function Ointments() {
   // View / Edit modal
   const [selected, setSelected] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
+
+  async function handleRequest(ointmentId) {
+    try {
+      await requestOintment(ointmentId);
+      toast.success("Request sent! Collect it at the clinic.");
+      // Option: reload to show updated stock if your backend handles it
+      load(); 
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Request failed");
+    }
+  }
 
   async function load() {
     try {
@@ -135,6 +147,18 @@ export default function Ointments() {
               </p>
 
               <div className="flex gap-3">
+                {user.role !== "admin" && (
+                  <button
+                    onClick={() => handleRequest(item._id)}
+                    disabled={item.stock <= 0}
+                    className={`px-4 py-2 rounded-xl text-white flex-1 font-bold transition
+                      ${item.stock > 0 
+                        ? "bg-green-600 hover:bg-green-500 shadow-lg shadow-green-900/20" 
+                        : "bg-gray-600 cursor-not-allowed"}`}
+                  >
+                    {item.stock > 0 ? "🛍️ Request Item" : "Out of Stock"}
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setSelected(item);

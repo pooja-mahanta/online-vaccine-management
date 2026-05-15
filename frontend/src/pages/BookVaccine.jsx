@@ -63,7 +63,11 @@ export default function BookVaccine() {
     if (!token) navigate("/login");
   }, [token, navigate]);
 
-  const today = useMemo(() => new Date(), []);
+  const today = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }, []);
+  
   const [viewDate, setViewDate] = useState(
     new Date(today.getFullYear(), today.getMonth(), 1)
   );
@@ -77,6 +81,7 @@ export default function BookVaccine() {
   const [busySlots, setBusySlots] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchingSlots, setFetchingSlots] = useState(false);
+  const [fetchingVaccines, setFetchingVaccines] = useState(false);
 
   useEffect(() => {
     setWeeks(
@@ -87,7 +92,7 @@ export default function BookVaccine() {
   // LOAD VACCINES
   useEffect(() => {
     (async () => {
-      setLoading(true);
+      setFetchingVaccines(true);
       try {
         const data = await getVaccines();
         setVaccines(data || []);
@@ -96,10 +101,10 @@ export default function BookVaccine() {
       } catch {
         toast.error("Failed to load vaccines");
       } finally {
-        setLoading(false);
+        setFetchingVaccines(false);
       }
     })();
-  }, []);
+  }, [selectedVaccineId]);
 
   // LOAD BUSY SLOTS
   useEffect(() => {
@@ -128,6 +133,22 @@ export default function BookVaccine() {
     setViewDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1));
   }
 
+  function handleDateClick(date) {
+    if (!date) return;
+    
+    // Create a date without time component for comparison
+    const clickDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const todayDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    
+    if (clickDate < todayDate) {
+      toast.warn("Cannot select past dates");
+      return;
+    }
+    
+    setSelectedDate(new Date(date));
+    setSelectedTime("");
+  }
+
   async function handleBook(e) {
     e.preventDefault();
     if (!selectedDate || !selectedTime || !selectedVaccineId) {
@@ -135,20 +156,33 @@ export default function BookVaccine() {
       return;
     }
 
+    const selectedVaccine = vaccines.find(v => (v._id || v.id) === selectedVaccineId);
+if (selectedVaccine && selectedVaccine.quantity <= 0) {
+    toast.error("This vaccine is currently out of stock.");
+    return;
+}
+
+    // Check if the selected slot is still available
+    if (busySlots.includes(selectedTime)) {
+      toast.error("This time slot was just booked by someone else. Please select another slot.");
+      return;
+    }
+
     setLoading(true);
     try {
+      const bookingDate = new Date(selectedDate);
       await createAppointment({
         vaccine: selectedVaccineId,
         date: formatDateISO(selectedDate),
         time: selectedTime
       });
-      toast.success("Appointment created");
+      toast.success("Appointment created successfully!");
       navigate("/appointments");
     } catch (err) {
       toast.error(
         err?.response?.data?.message ||
         err?.message ||
-        "Booking failed"
+        "Booking failed. Please try again."
       );
     } finally {
       setLoading(false);
@@ -164,7 +198,7 @@ export default function BookVaccine() {
           initial={{ opacity: 0, y: -12 }}
           animate={{ opacity: 1, y: 0 }}
         >
-          Book Vaccine
+          Book Vaccine Appointment
         </motion.h1>
 
         <div className="grid md:grid-cols-3 gap-10">
@@ -173,45 +207,74 @@ export default function BookVaccine() {
           <div className="md:col-span-2 bg-white/15 backdrop-blur-xl
                           rounded-3xl p-6 border border-white/30">
 
-            <div className="flex justify-between items-center mb-4 text-white">
-              <div className="text-lg font-semibold">
+            <div className="flex justify-between items-center mb-6 text-white">
+              <div className="text-xl font-bold">
                 {viewDate.toLocaleString(undefined, { month: "long", year: "numeric" })}
               </div>
               <div className="flex gap-2">
-                <button onClick={prevMonth} className="px-3 py-1 rounded-lg bg-white/20">Prev</button>
-                <button onClick={nextMonth} className="px-3 py-1 rounded-lg bg-white/20">Next</button>
+                <button 
+                  onClick={prevMonth} 
+                  className="px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 transition"
+                >
+                  &larr; Prev
+                </button>
+                <button 
+                  onClick={nextMonth} 
+                  className="px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 transition"
+                >
+                  Next &rarr;
+                </button>
               </div>
             </div>
 
             <table className="w-full table-fixed">
               <thead>
-                <tr className="text-sm text-gray-300">
-                  <th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th>
+                <tr className="text-sm text-gray-300 font-semibold">
+                  <th className="pb-3">Mon</th>
+                  <th className="pb-3">Tue</th>
+                  <th className="pb-3">Wed</th>
+                  <th className="pb-3">Thu</th>
+                  <th className="pb-3">Fri</th>
+                  <th className="pb-3">Sat</th>
+                  <th className="pb-3">Sun</th>
                 </tr>
               </thead>
               <tbody>
                 {weeks.map((week, i) => (
                   <tr key={i}>
                     {week.map((d, j) => {
-                      const isToday = d && formatDateISO(d) === formatDateISO(today);
-                      const disabled = !d || d < new Date(today.getFullYear(), today.getMonth(), today.getDate());
-                      const selected = d && selectedDate && formatDateISO(d) === formatDateISO(selectedDate);
+                      if (!d) {
+                        return <td key={j} className="p-2"></td>;
+                      }
+                      
+                      const dateStr = formatDateISO(d);
+                      const todayStr = formatDateISO(today);
+                      const isToday = dateStr === todayStr;
+                      const isPast = d < today;
+                      const isSelected = selectedDate && dateStr === formatDateISO(selectedDate);
 
                       return (
                         <td key={j} className="p-2">
                           <div
-                            onClick={() => {
-                              if (!disabled && d) {
-                                setSelectedDate(new Date(d));
-                                setSelectedTime("");
+                            onClick={() => handleDateClick(d)}
+                            className={`
+                              p-3 rounded-xl cursor-pointer text-center font-medium
+                              transition-all duration-200
+                              ${isPast 
+                                ? "opacity-40 cursor-not-allowed bg-gray-700/30" 
+                                : isSelected
+                                  ? "bg-cyan-500 text-white shadow-lg shadow-cyan-500/30"
+                                  : "bg-white/10 text-white hover:bg-white/20"
                               }
-                            }}
-                            className={`p-3 rounded-lg cursor-pointer text-center
-                              ${disabled ? "opacity-30" : ""}
-                              ${selected ? "bg-cyan-500 text-white" : "bg-white/10 text-white"}
-                              ${isToday && !selected ? "ring-2 ring-cyan-400" : ""}`}
+                              ${isToday && !isSelected ? "ring-2 ring-cyan-400" : ""}
+                            `}
                           >
-                            {d ? d.getDate() : ""}
+                            {d.getDate()}
+                            {isToday && (
+                              <div className="text-xs mt-1 font-normal text-cyan-300">
+                                Today
+                              </div>
+                            )}
                           </div>
                         </td>
                       );
@@ -221,34 +284,104 @@ export default function BookVaccine() {
               </tbody>
             </table>
 
-            <div className="mt-6 border-t border-white/20 pt-4">
+            <div className="mt-8 border-t border-white/20 pt-6">
               {!selectedDate ? (
-                <p className="text-gray-300">Select a date to choose time slot</p>
+                <div className="text-center py-8">
+                  <p className="text-gray-300 text-lg">Select a date to choose time slot</p>
+                  <p className="text-gray-400 text-sm mt-2">Click on any available future date</p>
+                </div>
               ) : (
                 <>
-                  <div className="text-white font-medium mb-3">
-                    {humanDate(selectedDate)}
+                  <div className="flex justify-between items-center mb-6">
+                    <div className="text-white">
+                      <div className="text-xl font-bold">{humanDate(selectedDate)}</div>
+                      {!fetchingSlots && (
+                        <div className="text-sm text-gray-300 mt-1">
+                          {defaultSlots.length - busySlots.length} of {defaultSlots.length} slots available
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => setSelectedDate(null)}
+                      className="px-3 py-1 text-sm bg-white/10 hover:bg-white/20 rounded-lg text-white"
+                    >
+                      Clear selection
+                    </button>
                   </div>
 
+                  {/* Slot Legend */}
+                  <div className="mb-4 p-3 bg-white/10 rounded-xl">
+                    <div className="flex items-center justify-between text-sm">
+                      <div className="flex items-center gap-2">
+                        <div className="w-3 h-3 bg-cyan-500 rounded-full"></div>
+                        <span className="text-gray-300">Selected</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-3 h-3 bg-white/20 rounded-full"></div>
+                        <span className="text-gray-300">Available</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-3 h-3 bg-red-500/50 rounded-full"></div>
+                        <span className="text-gray-300">Booked</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-3 h-3 bg-gray-700/30 rounded-full"></div>
+                        <span className="text-gray-300">Past/Unavailable</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Time Slots */}
+                  <div className="mb-2 text-white font-medium">Available Time Slots:</div>
                   <div className="flex flex-wrap gap-3">
                     {fetchingSlots ? (
-                      <p className="text-gray-300">Loading slots...</p>
+                      <div className="w-full text-center py-8">
+                        <div className="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-cyan-500"></div>
+                        <p className="text-gray-300 mt-2">Loading available slots...</p>
+                      </div>
+                    ) : busySlots.length === defaultSlots.length ? (
+                      <div className="w-full text-center py-8 bg-red-500/10 rounded-xl">
+                        <p className="text-red-300 font-medium">No slots available for this date</p>
+                        <p className="text-gray-400 text-sm mt-1">Please select another date</p>
+                      </div>
                     ) : (
                       defaultSlots.map(slot => {
-                        const taken = busySlots.includes(slot);
+                        const isBooked = busySlots.includes(slot);
                         const isSelected = selectedTime === slot;
 
                         return (
                           <button
                             key={slot}
-                            disabled={taken}
-                            onClick={() => setSelectedTime(slot)}
-                            className={`px-3 py-2 rounded-lg text-sm
-                              ${taken ? "bg-red-500/30 text-red-300" : ""}
-                              ${isSelected ? "bg-cyan-500 text-white" : "bg-white/20 text-white hover:bg-white/30"}
+                            disabled={isBooked}
+                            onClick={() => {
+                              if (isBooked) {
+                                toast.warn(`Time slot ${slot} is already booked`);
+                              } else {
+                                setSelectedTime(slot);
+                              }
+                            }}
+                            className={`
+                              relative px-4 py-3 rounded-xl text-sm font-medium 
+                              transition-all duration-200 min-w-[85px]
+                              ${isBooked 
+                                ? "bg-red-500/30 text-red-300 cursor-not-allowed" 
+                                : isSelected
+                                  ? "bg-cyan-500 text-white shadow-lg shadow-cyan-500/30"
+                                  : "bg-white/15 text-white hover:bg-white/25 hover:scale-105"
+                              }
                             `}
                           >
                             {slot}
+                            {isBooked && (
+                              <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">
+                                Booked
+                              </span>
+                            )}
+                            {isSelected && (
+                              <span className="absolute -top-1 -right-1 bg-cyan-500 text-white text-xs px-2 py-0.5 rounded-full">
+                                ✓
+                              </span>
+                            )}
                           </button>
                         );
                       })
@@ -259,37 +392,111 @@ export default function BookVaccine() {
             </div>
           </div>
 
-          {/* FORM */}
+          {/* BOOKING FORM */}
           <motion.div
             className="bg-white/15 backdrop-blur-xl rounded-3xl p-6
-                       border border-white/30 flex flex-col gap-4"
+                       border border-white/30 flex flex-col gap-6"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: 0.2 }}
           >
-            <select
-              className="bg-white/20 text-white p-3 rounded-lg"
-              value={selectedVaccineId}
-              onChange={(e) => setSelectedVaccineId(e.target.value)}
-            >
-              {vaccines.map(v => (
-                <option key={v._id || v.id} value={v._id || v.id}>
-                  {v.name} (Qty: {v.quantity ?? 0})
-                </option>
-              ))}
-            </select>
+            <h2 className="text-2xl font-bold text-white mb-2">Appointment Details</h2>
+            
+            <div>
+              <label className="block text-gray-300 text-sm font-medium mb-2">
+                Select Vaccine
+              </label>
+              <select
+                className="w-full bg-white/20 text-white p-3 rounded-lg 
+                         border border-white/30 focus:outline-none focus:ring-2 
+                         focus:ring-cyan-500 focus:border-transparent"
+                value={selectedVaccineId}
+                onChange={(e) => setSelectedVaccineId(e.target.value)}
+                disabled={fetchingVaccines || vaccines.length === 0}
+              >
+                {fetchingVaccines ? (
+                  <option>Loading vaccines...</option>
+                ) : vaccines.length === 0 ? (
+                  <option>No vaccines available</option>
+                ) : (
+                  vaccines.map(v => (
+                    <option key={v._id || v.id} value={v._id || v.id}>
+                      {v.name} - {v.quantity ?? 0} doses left
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
 
-            <input className="bg-white/20 text-white p-3 rounded-lg"
-              value={selectedDate ? humanDate(selectedDate) : ""} readOnly />
+            <div>
+              <label className="block text-gray-300 text-sm font-medium mb-2">
+                Selected Date
+              </label>
+              <input 
+                className="w-full bg-white/20 text-white p-3 rounded-lg 
+                         border border-white/30 focus:outline-none"
+                value={selectedDate ? humanDate(selectedDate) : "No date selected"} 
+                readOnly 
+              />
+            </div>
 
-            <input className="bg-white/20 text-white p-3 rounded-lg"
-              value={selectedTime} readOnly />
+            <div>
+              <label className="block text-gray-300 text-sm font-medium mb-2">
+                Selected Time
+              </label>
+              <input 
+                className="w-full bg-white/20 text-white p-3 rounded-lg 
+                         border border-white/30 focus:outline-none"
+                value={selectedTime || "No time selected"} 
+                readOnly 
+              />
+            </div>
+
+            <div className="mt-4 p-4 bg-white/10 rounded-xl">
+              <h3 className="text-white font-medium mb-2">Summary</h3>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between text-gray-300">
+                  <span>Vaccine:</span>
+                  <span className="font-medium">
+                    {vaccines.find(v => (v._id || v.id) === selectedVaccineId)?.name || "Not selected"}
+                  </span>
+                </div>
+                <div className="flex justify-between text-gray-300">
+                  <span>Date:</span>
+                  <span className="font-medium">{selectedDate ? humanDate(selectedDate) : "-"}</span>
+                </div>
+                <div className="flex justify-between text-gray-300">
+                  <span>Time:</span>
+                  <span className="font-medium">{selectedTime || "-"}</span>
+                </div>
+              </div>
+            </div>
 
             <button
               onClick={handleBook}
-              disabled={loading}
-              className="mt-2 px-4 py-3 bg-cyan-600 hover:bg-cyan-700
-                         text-white rounded-xl font-semibold"
+              disabled={loading || !selectedDate || !selectedTime || !selectedVaccineId}
+              className={`
+                mt-2 px-6 py-4 rounded-xl font-bold text-lg
+                transition-all duration-300
+                ${loading || !selectedDate || !selectedTime || !selectedVaccineId
+                  ? "bg-gray-600 cursor-not-allowed text-gray-400"
+                  : "bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700 text-white shadow-lg hover:shadow-xl"
+                }
+              `}
             >
-              {loading ? "Booking..." : "Book Appointment"}
+              {loading ? (
+                <span className="flex items-center justify-center">
+                  <span className="animate-spin rounded-full h-5 w-5 border-t-2 border-b-2 border-white mr-2"></span>
+                  Processing...
+                </span>
+              ) : (
+                "Confirm Booking"
+              )}
             </button>
+
+            <p className="text-gray-400 text-sm text-center mt-4">
+              You will receive a confirmation email after booking
+            </p>
           </motion.div>
         </div>
       </div>

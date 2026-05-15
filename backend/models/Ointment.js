@@ -10,7 +10,7 @@ const ointmentSchema = new mongoose.Schema(
 
     stock: {
       type: Number,
-      default: 0,   // ✅ THIS FIXES YOUR ISSUE
+      default: 0,
     },
 
     description: {

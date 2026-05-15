@@ -5,9 +5,7 @@ const Appointment = require("../models/Appointment");
 const { sendMail } = require("../utils/mailer");
 
 
-// =======================
 // USER: MY APPOINTMENTS
-// =======================
 router.get("/", auth, async (req, res) => {
   try {
     const appts = await Appointment.find({ user: req.user.id })
@@ -21,10 +19,7 @@ router.get("/", auth, async (req, res) => {
   }
 });
 
-
-// =======================
 // USER: CREATE APPOINTMENT
-// =======================
 router.post("/", auth, async (req, res) => {
   try {
     const { vaccine, date, time } = req.body;
@@ -44,10 +39,7 @@ router.post("/", auth, async (req, res) => {
   }
 });
 
-
-// =======================
 // USER: CANCEL APPOINTMENT
-// =======================
 router.put("/cancel/:id", auth, async (req, res) => {
   try {
     const updated = await Appointment.findByIdAndUpdate(
@@ -63,10 +55,7 @@ router.put("/cancel/:id", auth, async (req, res) => {
   }
 });
 
-
-// =======================
 // USER: RESCHEDULE
-// =======================
 router.put("/reschedule/:id", auth, async (req, res) => {
   try {
     const updated = await Appointment.findByIdAndUpdate(
@@ -85,10 +74,7 @@ router.put("/reschedule/:id", auth, async (req, res) => {
   }
 });
 
-
-// =======================
 // ADMIN: ALL APPOINTMENTS
-// =======================
 router.get("/all", auth, async (req, res) => {
   if (req.user.role !== "admin") {
     return res.status(403).json({ message: "Admin only" });
@@ -102,10 +88,7 @@ router.get("/all", auth, async (req, res) => {
   res.json(appts);
 });
 
-
-// =======================
 // ADMIN: UPCOMING REMINDERS
-// =======================
 router.get("/reminders/upcoming", auth, async (req, res) => {
   if (req.user.role !== "admin") {
     return res.status(403).json({ message: "Admin only" });
@@ -125,31 +108,45 @@ router.get("/reminders/upcoming", auth, async (req, res) => {
   res.json(appts);
 });
 
-
-// =======================
 // ADMIN: SEND REMINDER
-// =======================
 router.post("/reminders/send", auth, async (req, res) => {
   try {
     const { appointmentId } = req.body;
+
     if (!appointmentId) {
       return res.status(400).json({ message: "Appointment ID missing" });
     }
 
     const appt = await Appointment.findById(appointmentId)
-      .populate("user vaccine");
+      .populate("user")
+      .populate("vaccine");
 
     if (!appt) {
       return res.status(404).json({ message: "Appointment not found" });
     }
 
+    if (!appt.user || !appt.user.email) {
+      return res.status(400).json({ message: "User email not found" });
+    }
+
     await sendMail({
       to: appt.user.email,
       subject: "Appointment Reminder",
+      text: `
+Hello ${appt.user.name},
+
+This is a reminder for your vaccine appointment.
+
+Vaccine: ${appt.vaccine?.name || "N/A"}
+Date: ${new Date(appt.date).toLocaleDateString()}
+Time: ${appt.time}
+
+Please be on time.
+      `,
       html: `
         <h3>Hello ${appt.user.name}</h3>
-        <p>Your vaccine appointment is scheduled for tomorrow.</p>
-        <p><b>Vaccine:</b> ${appt.vaccine?.name}</p>
+        <p>This is a reminder for your vaccine appointment.</p>
+        <p><b>Vaccine:</b> ${appt.vaccine?.name || "N/A"}</p>
         <p><b>Date:</b> ${new Date(appt.date).toLocaleDateString()}</p>
         <p><b>Time:</b> ${appt.time}</p>
       `
@@ -158,15 +155,12 @@ router.post("/reminders/send", auth, async (req, res) => {
     res.json({ message: "✅ Reminder sent successfully" });
 
   } catch (err) {
-    console.error(err);
+    console.error("SEND REMINDER ERROR:", err);
     res.status(500).json({ message: "Internal Server Error" });
   }
 });
 
-
-// =======================
 // USER: APPOINTMENTS BY DATE
-// =======================
 router.get("/by-date/:date", auth, async (req, res) => {
   try {
     const date = req.params.date;
